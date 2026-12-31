@@ -344,6 +344,12 @@
             text-align: center;
         }
 
+        .buy-item-thumb {
+            width: 60px;
+            height: 60px;
+            flex-shrink: 0;
+        }
+
         .buy-item-info {
             flex: 1;
             min-width: 0;
@@ -554,6 +560,10 @@
                 font-size: 2rem;
                 width: 45px;
             }
+            .buy-item-thumb {
+                width: 45px;
+                height: 45px;
+            }
         }
 
         /* Show keep-up button on touch devices */
@@ -642,7 +652,7 @@
             <div class="modal-emoji" id="modal-emoji">🎉</div>
             <div class="modal-title" id="modal-title"></div>
             <div class="modal-text" id="modal-text"></div>
-            <button class="btn btn-play" onclick="closeModal();">OK</button>
+            <button class="btn btn-play" onclick="closeModal();">OK (ENTER)</button>
         </div>
     </div>
 
@@ -1113,15 +1123,12 @@
             return shoe;
         }
 
-        function createBall() {
-            const level = state.footballLevel;
+        function buildBallModel(level) {
+            const group = new THREE.Group();
             const ballColor = FOOTBALLS[level].color;
-            const ballGeo = new THREE.SphereGeometry(0.35, 24, 24);
-            const ballMat = new THREE.MeshLambertMaterial({ color: ballColor });
-            ballMesh = new THREE.Mesh(ballGeo, ballMat);
-            ballMesh.castShadow = true;
-            ballMesh.position.set(0, 1, 0.8);
-            scene.add(ballMesh);
+            const ball = new THREE.Mesh(new THREE.SphereGeometry(0.35, 24, 24), new THREE.MeshLambertMaterial({ color: ballColor }));
+            ball.castShadow = true;
+            group.add(ball);
 
             // Panelen: meer en auffallender bij elke upgrade
             const patchCount = 6 + level * 2;
@@ -1134,21 +1141,21 @@
                 const theta = i * 2.399963;
                 const patch = new THREE.Mesh(patchGeo, patchMat);
                 patch.position.set(Math.cos(theta) * r * 0.34, y * 0.34, Math.sin(theta) * r * 0.34);
-                ballMesh.add(patch);
+                group.add(patch);
             }
 
             if (level >= 3) {
                 const ring = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.025, 8, 24), new THREE.MeshBasicMaterial({ color: 0xFFD700 }));
                 ring.rotation.x = Math.PI / 2;
-                ballMesh.add(ring);
+                group.add(ring);
             }
             if (level >= 5) {
                 const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.025, 8, 24), new THREE.MeshBasicMaterial({ color: 0xFFFFFF }));
                 ring2.rotation.y = Math.PI / 2;
-                ballMesh.add(ring2);
+                group.add(ring2);
 
                 const wire = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 12), new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.25, wireframe: true }));
-                ballMesh.add(wire);
+                group.add(wire);
             }
             if (level >= 8) {
                 const sparkleMat = new THREE.MeshBasicMaterial({ color: 0xFFD700 });
@@ -1156,13 +1163,21 @@
                     const angle = (i / 4) * Math.PI * 2;
                     const sparkle = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), sparkleMat);
                     sparkle.position.set(Math.cos(angle) * 0.55, 0, Math.sin(angle) * 0.55);
-                    ballMesh.add(sparkle);
+                    group.add(sparkle);
                 }
             }
             if (level >= 10) {
                 const glow = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 16), new THREE.MeshBasicMaterial({ color: 0xFFD700, transparent: true, opacity: 0.3, wireframe: true }));
-                ballMesh.add(glow);
+                group.add(glow);
             }
+
+            return group;
+        }
+
+        function createBall() {
+            ballMesh = buildBallModel(state.footballLevel);
+            ballMesh.position.set(0, 1, 0.8);
+            scene.add(ballMesh);
 
             // Ball shadow
             const shadowGeo = new THREE.CircleGeometry(0.3, 16);
@@ -1171,6 +1186,61 @@
             ballShadow.rotation.x = -Math.PI / 2;
             ballShadow.position.set(0, 0.02, 0.8);
             scene.add(ballShadow);
+        }
+
+        // Echte 3D-preview-plaatjes voor de winkel, zodat de icoontjes
+        // exact laten zien hoe de bal en schoenen per upgrade veranderen
+        let thumbRenderer = null;
+        let thumbScene = null;
+        let thumbCamera = null;
+        const thumbCache = { football: [], shoes: [] };
+
+        function initThumbnails() {
+            if (thumbRenderer) return;
+            thumbRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+            thumbRenderer.setSize(120, 120);
+            thumbScene = new THREE.Scene();
+            thumbCamera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+            thumbScene.add(new THREE.AmbientLight(0xffffff, 0.8));
+            const light = new THREE.DirectionalLight(0xffffff, 0.7);
+            light.position.set(3, 5, 4);
+            thumbScene.add(light);
+        }
+
+        function makeThumbnail(model, cameraPos, lookAt) {
+            initThumbnails();
+            thumbScene.add(model);
+            thumbCamera.position.set(cameraPos[0], cameraPos[1], cameraPos[2]);
+            thumbCamera.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+            thumbRenderer.render(thumbScene, thumbCamera);
+            const url = thumbRenderer.domElement.toDataURL('image/png');
+            thumbScene.remove(model);
+            return url;
+        }
+
+        function getFootballThumb(level) {
+            if (thumbCache.football[level]) return thumbCache.football[level];
+            try {
+                const model = buildBallModel(level);
+                model.rotation.y = 0.6;
+                const url = makeThumbnail(model, [0, 0.6, 2.2], [0, 0, 0]);
+                thumbCache.football[level] = url;
+                return url;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function getShoeThumb(level) {
+            if (thumbCache.shoes[level]) return thumbCache.shoes[level];
+            try {
+                const model = buildShoe(level);
+                const url = makeThumbnail(model, [1.1, 0.9, 1.4], [0, 0.15, 0]);
+                thumbCache.shoes[level] = url;
+                return url;
+            } catch (e) {
+                return null;
+            }
         }
 
         function createEffects() {
@@ -1304,7 +1374,7 @@
             ballVelocityY = 6 + meters * 0.4;
 
             const angle = Math.random() * Math.PI * 2;
-            const speed = Math.min(6.5 + meters * 0.25, 10);
+            const speed = Math.min(3 + meters * 0.15, 5.5);
             ballVelX = Math.cos(angle) * speed;
             ballVelZ = Math.sin(angle) * speed;
 
@@ -1533,6 +1603,15 @@
         // ============================================================
 
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                const overlay = document.getElementById('modal-overlay');
+                if (overlay.classList.contains('active')) {
+                    e.preventDefault();
+                    closeModal();
+                    return;
+                }
+            }
+
             keys[e.key] = true;
             if ((e.key === 'b' || e.key === 'B') && !e.repeat) {
                 keepUp();
@@ -1668,8 +1747,13 @@
                 buttonHTML = '<button class="btn btn-buy" disabled>🔒</button>';
             }
 
+            const thumb = type === 'football' ? getFootballThumb(level) : getShoeThumb(level);
+            const iconHTML = thumb
+                ? `<img class="buy-item-thumb" src="${thumb}" alt="${item.name}">`
+                : `<div class="buy-item-icon">${item.icon}</div>`;
+
             div.innerHTML = `
-                <div class="buy-item-icon">${item.icon}</div>
+                ${iconHTML}
                 <div class="buy-item-info">
                     <div class="buy-item-name">${item.name}</div>
                     <div class="buy-item-price">${item.price === 0 ? 'GRATIS' : '€' + item.price.toLocaleString('nl-NL')}</div>
@@ -1817,6 +1901,13 @@
         // ============================================================
         // INIT
         // ============================================================
+
+        document.getElementById('player-name').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitScore();
+            }
+        });
 
         updateHUD();
         updateCupDisplay();
